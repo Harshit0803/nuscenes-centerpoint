@@ -1,0 +1,109 @@
+# CenterPoint config — car + pedestrian + barrier + truck on nuScenes mini
+#
+# What carries over from PointPillars (pp_car_ped_barrier.yaml):
+#   data, classes, point_cloud, pillar, model.pillar_encoder, model.backbone,
+#   model.neck, augmentation, train (mostly)
+#
+# What changed and why:
+#   - REMOVED: anchors section (no anchors in CenterPoint)
+#   - REMOVED: target_assigner section (replaced by heatmap assigner)
+#   - REPLACED: model.head → model.center_head (4 parallel branches, not anchor head)
+#   - REPLACED: loss weights (4 losses: heatmap/offset/wlh/yaw, not 3: cls/reg/dir)
+#   - REPLACED: eval.nms_iou_threshold → center_nms with per-class distance thresholds
+#   - ADDED: heatmap section (stride, gaussian_min_overlap)
+
+data:
+  dataroot: "/home/harshit/nuScenes_data"
+  version: "v1.0-mini"
+  sensor: "LIDAR_TOP"
+
+classes:
+  - car
+  - pedestrian
+  - barrier
+  - truck
+
+point_cloud:
+  x_range: [-50.0, 50.0]
+  y_range: [-50.0, 50.0]
+  z_range: [-5.0, 3.0]
+
+pillar:
+  x_size: 0.25
+  y_size: 0.25
+  max_points_per_pillar: 32
+  max_pillars: 12000
+  point_features: 9  # x,y,z,intensity,x_c,y_c,z_c,x_p,y_p
+
+model:
+  pillar_encoder:
+    in_channels: 9
+    out_channels: 64
+
+  backbone:
+    layer_nums: [3, 5, 5]
+    layer_strides: [2, 2, 2]
+    out_channels: [64, 128, 256]
+
+  neck:
+    upsample_strides: [1, 2, 4]
+    out_channels: [128, 128, 128]
+    # Total neck output channels: 128 * 3 = 384
+
+  # NEW: replaces PointPillars model.head (which had just num_classes for anchor head)
+  # 4 parallel branches, each: Conv2d(384,64,3,p=1) → BN → ReLU → Conv2d(64,out,1)
+  center_head:
+    in_channels: 384       # neck output (128 * 3 upsample branches)
+    shared_channels: 64    # intermediate channels in each branch
+    num_classes: 4         # heatmap output channels
+
+# NEW: replaces PointPillars anchors + target_assigner sections entirely
+heatmap:
+  stride: 2                   # backbone downsampling → heatmap is 200x200 not 400x400
+  gaussian_min_overlap: 0.7   # CornerNet radius formula IoU threshold
+
+# NEW: 4 loss components instead of PointPillars' 3 (cls/reg/dir)
+# wlh_weight=0.2 because L1 on raw meters — truck dx~6m would dominate ped dx~0.7m
+loss:
+  heatmap_weight: 1.0
+  offset_weight: 1.0
+  wlh_weight: 0.2
+  yaw_weight: 1.0
+  focal_alpha: 2.0     # (1-p)^alpha penalty exponent at GT centers
+  focal_beta: 4.0      # (1-y)^beta down-weight for falloff pixels near GT
+
+train:
+  batch_size: 16
+  lr: 0.001
+  max_lr: 0.01
+  weight_decay: 0.01
+  epochs: 150
+  num_workers: 8
+  pct_start: 0.1        # 10% warmup (same as PointPillars)
+
+augmentation:
+  enabled: true
+  global_rotation_range: [-0.7854, 0.7854]
+  global_scaling_range: [0.95, 1.05]
+  global_translation_std: [0.2, 0.2, 0.05]
+  gt_database_path: "data/gt_database.pkl"
+  gt_sampling:
+    car: 15
+    pedestrian: 10
+    barrier: 10
+    truck: 5
+  object_rotation_range: [-0.0873, 0.0873]
+  object_translation_std: [0.25, 0.25, 0.0]
+
+# NEW: replaces PointPillars eval.nms_iou_threshold (single IoU threshold)
+# CenterPoint uses center-distance NMS with per-class thresholds
+# Why per-class: car radius ~2m, ped ~0.4m — single threshold can't cover both
+center_nms:
+  car: 2.0          # meters — two car peaks within 2m are same object
+  pedestrian: 0.5   # meters — pedestrians are small, tighter threshold
+  barrier: 1.0      # meters
+  truck: 3.0        # meters — trucks are large
+
+eval:
+  score_threshold: 0.1    # heatmap peaks more confident than anchor scores → higher thresh OK
+  iou_threshold: 0.4      # BEV IoU for AP computation (same as PointPillars)
