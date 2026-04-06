@@ -1,7 +1,7 @@
 """NMS utilities for CenterPoint.
 
 - rotated_bev_iou: Shapely-based rotated IoU (used by eval/metrics.py)
-- center_distance_nms: center-distance suppression (Phase 7 — placeholder for now)
+- center_distance_nms: per-class center-distance suppression
 """
 from __future__ import annotations
 import math
@@ -48,9 +48,59 @@ def center_distance_nms(
     class_ids: torch.Tensor,
     dist_thresholds: dict[int, float] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Center-distance NMS — placeholder (returns inputs unchanged).
+    """Per-class center-distance NMS.
 
-    Real implementation in Phase 7: per-class, sort by score desc,
-    suppress if 2D center distance < threshold.
+    For each class: sort by score descending, suppress if 2D center
+    distance to a higher-scoring kept detection < threshold.
+
+    Args:
+        boxes: (N, 7) -- [x, y, z, dx, dy, dz, yaw]
+        scores: (N,)
+        class_ids: (N,) long
+        dist_thresholds: {class_id: distance_in_meters}. Defaults:
+            car=2.0m, ped=0.5m, barrier=1.0m, truck=3.0m
+
+    Returns:
+        (kept_boxes, kept_scores, kept_class_ids)
     """
-    return boxes, scores, class_ids
+    if dist_thresholds is None:
+        dist_thresholds = {0: 2.0, 1: 0.5, 2: 1.0, 3: 3.0}
+
+    if boxes.shape[0] == 0:
+        return boxes, scores, class_ids
+
+    keep_indices: list[torch.Tensor] = []
+
+    for cls in class_ids.unique():
+        cls_val = cls.item()
+        cls_mask = class_ids == cls
+        cls_boxes = boxes[cls_mask]
+        cls_scores = scores[cls_mask]
+        cls_original_indices = cls_mask.nonzero(as_tuple=True)[0]
+
+        thresh = dist_thresholds.get(cls_val, 2.0)
+
+        # Sort by score descending
+        order = cls_scores.argsort(descending=True)
+        cls_boxes = cls_boxes[order]
+        cls_original_indices = cls_original_indices[order]
+
+        # Greedy suppression by center distance
+        centers = cls_boxes[:, :2]  # (K, 2) -- x, y
+        suppressed = torch.zeros(len(cls_boxes), dtype=torch.bool, device=boxes.device)
+
+        for i in range(len(cls_boxes)):
+            if suppressed[i]:
+                continue
+            # Suppress all lower-scoring boxes within threshold distance
+            dists = torch.norm(centers[i + 1:] - centers[i], dim=-1)
+            suppress_mask = dists < thresh
+            suppressed[i + 1:] |= suppress_mask
+
+        keep_indices.append(cls_original_indices[~suppressed])
+
+    if not keep_indices:
+        return boxes[:0], scores[:0], class_ids[:0]
+
+    keep = torch.cat(keep_indices)
+    return boxes[keep], scores[keep], class_ids[keep]
