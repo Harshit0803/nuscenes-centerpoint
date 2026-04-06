@@ -16,8 +16,8 @@ tasks/
 GOALS.md
 CLAUDE.md
 
-# Data (too large for git)
-data/
+# Data (too large for git — top-level data/ only, not src/*/data/)
+/data/
 *.pkl
 
 # Environment
