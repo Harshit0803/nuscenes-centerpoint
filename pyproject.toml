@@ -16,6 +16,8 @@ dependencies = [
     "scipy",
     "pyyaml",
     "opencv-python",
+    "shapely",
+    "tensorboard",
 ]
 
 [project.optional-dependencies]
