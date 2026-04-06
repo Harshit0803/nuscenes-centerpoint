@@ -9,7 +9,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 
-from nuscenes_pointpillars.inference.nms import rotated_bev_iou
+from nuscenes_centerpoint.inference.nms import rotated_bev_iou
 
 DEFAULT_CLASSES = ["car", "pedestrian", "barrier", "truck"]
 

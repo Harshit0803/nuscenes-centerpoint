@@ -1,14 +1,9 @@
-"""Preprocessing modules: range filtering, pillarization, anchors, targets."""
-from nuscenes_pointpillars.preprocess.range_filter import filter_points_range
-from nuscenes_pointpillars.preprocess.pillarize import pillarize, pillarize_from_config
-from nuscenes_pointpillars.preprocess.anchor_generator import AnchorGenerator
-from nuscenes_pointpillars.preprocess.iou_utils import bev_iou, nearest_bev, limit_period
-from nuscenes_pointpillars.preprocess.target_assigner import (
-    encode_boxes, decode_boxes, assign_targets_single, assign_targets_batch,
-)
+"""Preprocessing modules: range filtering, pillarization, heatmap targets."""
+from nuscenes_centerpoint.preprocess.range_filter import filter_points_range
+from nuscenes_centerpoint.preprocess.pillarize import pillarize, pillarize_from_config
+from nuscenes_centerpoint.preprocess.heatmap_assigner import assign_heatmap_targets
 
 __all__ = [
     "filter_points_range", "pillarize", "pillarize_from_config",
-    "AnchorGenerator", "bev_iou", "nearest_bev", "limit_period",
-    "encode_boxes", "decode_boxes", "assign_targets_single", "assign_targets_batch",
+    "assign_heatmap_targets",
 ]

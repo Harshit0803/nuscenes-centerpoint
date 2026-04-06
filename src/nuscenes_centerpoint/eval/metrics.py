@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import torch
 
-from nuscenes_pointpillars.inference.nms import rotated_bev_iou
+from nuscenes_centerpoint.inference.nms import rotated_bev_iou
 
 DEFAULT_CLASSES = ["car", "pedestrian", "barrier", "truck"]
 
