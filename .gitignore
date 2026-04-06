@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Generated outputs
+outputs/
+checkpoints/
+
+# Local working documents
+CHANGELOG_*.txt
+tasks/
+GOALS.md
+
+# Data (too large for git)
+data/
+*.pkl
+
+# Environment
+.env

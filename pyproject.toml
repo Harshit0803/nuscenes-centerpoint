@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nuscenes-centerpoint"
+version = "0.1.0"
+description = "CenterPoint anchor-free heatmap detector for nuScenes"
+requires-python = ">=3.10"
+dependencies = [
+    "torch",
+    "numpy<2.0.0",
+    "nuscenes-devkit",
+    "pyquaternion",
+    "matplotlib",
+    "scipy",
+    "pyyaml",
+    "opencv-python",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "black", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
