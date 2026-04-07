@@ -73,9 +73,11 @@ loss:
   focal_beta: 4.0      # (1-y)^beta down-weight for falloff pixels near GT
 
 train:
-  batch_size: 24        # tuned for 24 GB RTX 4090: bs=16 → 13.1 GiB peak, bs=32 OOMs, 24 ≈ 80% VRAM
-  lr: 0.0015            # base LR linearly scaled with batch size: 0.001 * (24/16)
-  max_lr: 0.015         # peak LR linearly scaled with batch size: 0.01 * (24/16)
+  batch_size: 8         # dropped 24→8 after full_v1 val divergence (BN running stats drifted
+                        # off unaug'd val distribution with only 13 batches/epoch). bs=8 gives
+                        # 40 batches/epoch → 3× more BN updates + smaller per-step gradient.
+  lr: 0.0005            # base LR linearly scaled from 0.0015 at bs=24: 0.0015 * (8/24)
+  max_lr: 0.005         # peak LR linearly scaled from 0.015 at bs=24: 0.015 * (8/24)
   weight_decay: 0.01
   epochs: 150
   num_workers: 8
