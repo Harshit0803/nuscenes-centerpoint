@@ -468,24 +468,30 @@ def main() -> None:
         print(f"  Train loss={avg_loss:.4f} ({elapsed:.1f}s)")
 
         # Validation
-        if val_loader and (epoch + 1) % 5 == 0:
-            val_loss = validate(
-                model, val_loader, loss_config, device, epoch, writer,
-            )
-            # Monitor train/val loss ratio
-            if avg_loss > 1e-6:
-                ratio = val_loss / avg_loss
-                writer.add_scalar("monitor/train_val_ratio", ratio, epoch)
-                print(f"  Train/Val ratio: {ratio:.1f}x")
-            is_best = val_loss < best_loss
-            if is_best:
-                best_loss = val_loss
-                save_checkpoint(
-                    ckpt_dir / "best.pt",
-                    model, optimizer, scheduler, epoch, global_step, best_loss, config,
+        if val_loader is not None:
+            # Full training mode: best.pt tracks val_loss, saved on val epochs only.
+            # best_loss must NOT be overwritten by train loss on non-val epochs —
+            # otherwise train (always lower) poisons best_loss and val_loss < best_loss
+            # is never true, so best.pt is never written. This bug aborted full_v2 on
+            # 2026-04-07 and required recovery via periodic epoch_N.pt snapshots.
+            if (epoch + 1) % 5 == 0:
+                val_loss = validate(
+                    model, val_loader, loss_config, device, epoch, writer,
                 )
+                # Monitor train/val loss ratio
+                if avg_loss > 1e-6:
+                    ratio = val_loss / avg_loss
+                    writer.add_scalar("monitor/train_val_ratio", ratio, epoch)
+                    print(f"  Train/Val ratio: {ratio:.1f}x")
+                is_best = val_loss < best_loss
+                if is_best:
+                    best_loss = val_loss
+                    save_checkpoint(
+                        ckpt_dir / "best.pt",
+                        model, optimizer, scheduler, epoch, global_step, best_loss, config,
+                    )
         else:
-            # For overfit mode, track training loss as "best"
+            # Overfit mode (no val_loader): track training loss as "best".
             is_best = avg_loss < best_loss
             if is_best:
                 best_loss = avg_loss
