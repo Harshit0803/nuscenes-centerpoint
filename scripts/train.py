@@ -263,6 +263,15 @@ def train_one_epoch(
     writer.add_scalar("epoch/yaw_loss", epoch_yaw / n, epoch)
     writer.add_scalar("epoch/lr", scheduler.get_last_lr()[0], epoch)
 
+    # Train side of train-vs-val combined charts. Val side is added in validate().
+    # Each add_scalars call writes a sub-tag (compare/total_loss/train), so TB
+    # overlays the train and val curves in a single panel.
+    writer.add_scalars("compare/total_loss", {"train": avg_loss}, epoch)
+    writer.add_scalars("compare/heatmap_loss", {"train": epoch_hm / n}, epoch)
+    writer.add_scalars("compare/offset_loss", {"train": epoch_off / n}, epoch)
+    writer.add_scalars("compare/wlh_loss", {"train": epoch_wlh / n}, epoch)
+    writer.add_scalars("compare/yaw_loss", {"train": epoch_yaw / n}, epoch)
+
     return avg_loss, global_step
 
 
@@ -304,6 +313,13 @@ def validate(
     writer.add_scalar("val/offset_loss", total_off / n, epoch)
     writer.add_scalar("val/wlh_loss", total_wlh / n, epoch)
     writer.add_scalar("val/yaw_loss", total_yaw / n, epoch)
+
+    # Val side of train-vs-val combined charts. Train side is added in train_one_epoch().
+    writer.add_scalars("compare/total_loss", {"val": avg_loss}, epoch)
+    writer.add_scalars("compare/heatmap_loss", {"val": total_hm / n}, epoch)
+    writer.add_scalars("compare/offset_loss", {"val": total_off / n}, epoch)
+    writer.add_scalars("compare/wlh_loss", {"val": total_wlh / n}, epoch)
+    writer.add_scalars("compare/yaw_loss", {"val": total_yaw / n}, epoch)
 
     print(f"  Val loss={avg_loss:.4f}")
     return avg_loss
