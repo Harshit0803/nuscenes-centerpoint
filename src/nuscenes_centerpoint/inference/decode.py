@@ -19,7 +19,7 @@ from nuscenes_centerpoint.preprocess.heatmap_assigner import X_MIN, Y_MIN, HM_CE
 
 def decode_heatmap(
     output: dict[str, torch.Tensor],
-    score_thresh: float = 0.1,
+    score_thresh: dict[int, float] | float = 0.1,
     top_k: int = 500,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
     """Decode CenterPoint model output to boxes.
@@ -30,7 +30,12 @@ def decode_heatmap(
             offset: (B, 2, H, W) -- sub-pixel correction
             wlh: (B, 3, H, W) -- box dims in meters
             yaw: (B, 2, H, W) -- (sin, cos)
-        score_thresh: minimum score to keep
+        score_thresh: minimum score to keep. Either a single float applied to all
+            classes, or a dict {class_id: threshold} with one entry per class.
+            Per-class is needed because raw heatmap activations differ systematically
+            across classes -- e.g. far-distance cars peak around 0.05-0.09 while
+            pedestrians produce sharper peaks around 0.3-0.5. A single global value
+            forces a tradeoff that handicaps at least one class.
         top_k: max candidates per class
 
     Returns:
@@ -67,8 +72,18 @@ def decode_heatmap(
             num_candidates = min(top_k, hm_flat.numel())
             topk_scores, topk_inds = hm_flat.topk(num_candidates)
 
-            # Step 3: score threshold
-            mask = topk_scores > score_thresh
+            # Step 3: score threshold (per-class supported)
+            if isinstance(score_thresh, dict):
+                if cls not in score_thresh:
+                    raise KeyError(
+                        f"score_thresh dict missing class id {cls}. "
+                        f"Provided keys: {sorted(score_thresh.keys())}. "
+                        f"Either add this class or pass a single float instead."
+                    )
+                cls_thresh = score_thresh[cls]
+            else:
+                cls_thresh = score_thresh
+            mask = topk_scores > cls_thresh
             topk_scores = topk_scores[mask]
             topk_inds = topk_inds[mask]
 
