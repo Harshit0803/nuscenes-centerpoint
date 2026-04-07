@@ -73,11 +73,13 @@ loss:
   focal_beta: 4.0      # (1-y)^beta down-weight for falloff pixels near GT
 
 train:
-  batch_size: 8         # dropped 24→8 after full_v1 val divergence (BN running stats drifted
-                        # off unaug'd val distribution with only 13 batches/epoch). bs=8 gives
-                        # 40 batches/epoch → 3× more BN updates + smaller per-step gradient.
-  lr: 0.0005            # base LR linearly scaled from 0.0015 at bs=24: 0.0015 * (8/24)
-  max_lr: 0.005         # peak LR linearly scaled from 0.015 at bs=24: 0.015 * (8/24)
+  batch_size: 16        # full_v3: bumped 8→16 after full_v2 (bs=8) early-stopped at ep103/150
+                        # with mAP 11.15%. Hypothesis: bs=8 overfits — less gradient noise
+                        # regularization. bs=16 gives 20 batches/epoch (still 1.5× the failed
+                        # full_v1 bs=24 / 13 batches), more stable per-step gradients, and
+                        # more regularization via larger batch averaging.
+  lr: 0.001             # base LR linearly scaled from 0.0005 at bs=8: 0.0005 * (16/8)
+  max_lr: 0.010         # peak LR linearly scaled from 0.005 at bs=8: 0.005 * (16/8)
   weight_decay: 0.01
   epochs: 150
   num_workers: 8
