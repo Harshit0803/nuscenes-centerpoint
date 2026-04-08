@@ -43,6 +43,9 @@ def parse_args() -> argparse.Namespace:
                    help="Number of random val samples to save as BEV images")
     p.add_argument("--batch-size", type=int, default=4)
     p.add_argument("--num-workers", type=int, default=4)
+    p.add_argument("--log-wlh", action="store_true",
+                   help="Apply exp() to wlh outputs — use for checkpoints trained with "
+                        "log-space wlh targets (full_v5+). Omit for v2/v3/v4 checkpoints.")
     return p.parse_args()
 
 
@@ -148,7 +151,7 @@ def main() -> None:
 
             # Decode — returns per-sample lists
             all_boxes, all_scores, all_class_ids = decode_heatmap(
-                output, score_thresh=score_thresh,
+                output, score_thresh=score_thresh, log_wlh=args.log_wlh,
             )
 
             # NMS + metrics per sample

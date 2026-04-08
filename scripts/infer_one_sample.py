@@ -33,6 +33,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--sample-idx", type=int, default=0)
     p.add_argument("--score-thresh", type=float, default=0.1)
     p.add_argument("--save-dir", default="outputs/infer/")
+    p.add_argument("--log-wlh", action="store_true",
+                   help="Apply exp() to wlh outputs — use for checkpoints trained with "
+                        "log-space wlh targets (full_v5+). Omit for v2/v3/v4 checkpoints.")
     return p.parse_args()
 
 
@@ -97,7 +100,7 @@ def main() -> None:
 
     # Decode + NMS
     all_boxes, all_scores, all_class_ids = decode_heatmap(
-        output, score_thresh=args.score_thresh,
+        output, score_thresh=args.score_thresh, log_wlh=args.log_wlh,
     )
 
     class_names = config["classes"]

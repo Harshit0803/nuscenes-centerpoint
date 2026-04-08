@@ -21,6 +21,7 @@ def decode_heatmap(
     output: dict[str, torch.Tensor],
     score_thresh: dict[int, float] | float = 0.1,
     top_k: int = 500,
+    log_wlh: bool = False,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
     """Decode CenterPoint model output to boxes.
 
@@ -28,7 +29,7 @@ def decode_heatmap(
         output: model output dict with keys: heatmap, offset, wlh, yaw
             heatmap: (B, C, H, W) -- sigmoid probabilities
             offset: (B, 2, H, W) -- sub-pixel correction
-            wlh: (B, 3, H, W) -- box dims in meters
+            wlh: (B, 3, H, W) -- box dims (raw meters if log_wlh=False, log-meters if True)
             yaw: (B, 2, H, W) -- (sin, cos)
         score_thresh: minimum score to keep. Either a single float applied to all
             classes, or a dict {class_id: threshold} with one entry per class.
@@ -37,6 +38,9 @@ def decode_heatmap(
             pedestrians produce sharper peaks around 0.3-0.5. A single global value
             forces a tradeoff that handicaps at least one class.
         top_k: max candidates per class
+        log_wlh: if True, apply exp() to wlh outputs to recover meters from log-space.
+            Use for checkpoints trained with log-space wlh targets (full_v5+).
+            Use False (default) for checkpoints trained with raw-meter targets (full_v2/v3/v4).
 
     Returns:
         all_boxes: list of (N_i, 7) tensors per batch -- [x, y, z, dx, dy, dz, yaw]
@@ -98,10 +102,15 @@ def decode_heatmap(
             # Step 4: read regression values at peak pixels
             off_x = offset[b, 0, cy, cx]
             off_y = offset[b, 1, cy, cx]
-            # wlh head predicts log-space dims -- exp() to recover meters
-            dx = wlh[b, 0, cy, cx].exp()
-            dy = wlh[b, 1, cy, cx].exp()
-            dz = wlh[b, 2, cy, cx].exp()
+            # wlh: exp() if model was trained with log-space targets (v5+), else raw meters (v2/v3)
+            if log_wlh:
+                dx = wlh[b, 0, cy, cx].exp()
+                dy = wlh[b, 1, cy, cx].exp()
+                dz = wlh[b, 2, cy, cx].exp()
+            else:
+                dx = wlh[b, 0, cy, cx]
+                dy = wlh[b, 1, cy, cx]
+                dz = wlh[b, 2, cy, cx]
             sin_yaw = yaw[b, 0, cy, cx]
             cos_yaw = yaw[b, 1, cy, cx]
 
