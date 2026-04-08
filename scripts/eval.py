@@ -33,7 +33,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--iou-thresh", type=float, default=0.4)
     p.add_argument("--score-thresh", type=float, default=0.1,
-                   help="Heatmap peak score threshold for decode")
+                   help="Heatmap peak score threshold for decode (global, all classes)")
+    p.add_argument("--per-class-thresh", default=None,
+                   help="Per-class score thresholds as comma-separated CLASS:THRESH pairs, "
+                        "e.g. 'car:0.05,pedestrian:0.1,barrier:0.1,truck:0.1'. "
+                        "Overrides --score-thresh when provided.")
     p.add_argument("--save-dir", default="outputs/eval/")
     p.add_argument("--num-viz", type=int, default=10,
                    help="Number of random val samples to save as BEV images")
@@ -100,6 +104,28 @@ def main() -> None:
     for i, name in enumerate(class_names):
         center_nms_thresholds[i] = center_nms_cfg.get(name, 2.0)
 
+    # Build score threshold: per-class dict or global float
+    score_thresh: dict[int, float] | float
+    if args.per_class_thresh is not None:
+        name_to_id = {name: i for i, name in enumerate(class_names)}
+        score_thresh = {}
+        for pair in args.per_class_thresh.split(","):
+            cls_name, thresh_str = pair.strip().split(":")
+            cls_name = cls_name.strip()
+            if cls_name not in name_to_id:
+                raise ValueError(
+                    f"Unknown class '{cls_name}' in --per-class-thresh. "
+                    f"Valid classes: {class_names}"
+                )
+            score_thresh[name_to_id[cls_name]] = float(thresh_str)
+        # Fill any missing classes with the global score-thresh fallback
+        for i in range(num_classes):
+            if i not in score_thresh:
+                score_thresh[i] = args.score_thresh
+        print(f"Per-class score thresholds: { {class_names[i]: v for i, v in score_thresh.items()} }")
+    else:
+        score_thresh = args.score_thresh
+
     # Select which samples get BEV images saved
     viz_indices = set(random.sample(
         range(len(val_dataset)), min(args.num_viz, len(val_dataset))
@@ -122,7 +148,7 @@ def main() -> None:
 
             # Decode — returns per-sample lists
             all_boxes, all_scores, all_class_ids = decode_heatmap(
-                output, score_thresh=args.score_thresh,
+                output, score_thresh=score_thresh,
             )
 
             # NMS + metrics per sample
