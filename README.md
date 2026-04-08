@@ -5,6 +5,21 @@ Builds a CenterPoint-style anchor-free detector on nuScenes mini, directly follo
 Stage 2 (PointPillars). The front-end pipeline is identical — only the target assigner,
 head, losses, and decoder change.
 
+## How This Was Built
+
+Not a clone of the [official det3d CenterPoint codebase](https://github.com/tianweiy/CenterPoint).
+Built by reusing the existing PointPillars-style LiDAR pipeline (PFN encoder → scatter → 2D backbone → FPN neck)
+and replacing only the detection logic. The front-end is identical to Stage 2 — only the head,
+label assignment, losses, and decoder changed.
+
+This makes the comparison cleaner: since the backbone family is held constant, the +68% mAP gain is
+attributable to the detection strategy, not hidden stack differences.
+
+> *"I didn't reproduce their repo. I reproduced the idea in my own stack."*
+
+**Resume wording:** Built a CenterPoint-inspired center-based BEV detector on top of a custom
+PointPillars-style LiDAR pipeline, isolating the effect of anchor-free detection on nuScenes mini.
+
 ## Why CenterPoint After PointPillars
 
 PointPillars Stage 2 plateaued at **7.3% car AP** due to the anchor yaw double-penalty.
