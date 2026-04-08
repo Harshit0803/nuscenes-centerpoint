@@ -34,7 +34,7 @@ predictions color-coded: green = TP, red = FP, orange = FN (unmatched GT).
 
 | PointPillars | CenterPoint (full_v3) |
 |:---:|:---:|
-| ![PointPillars BEV](../pointpillars/outputs/eval_150ep/bev_0009.png) | ![CenterPoint BEV](outputs/eval_full_v3_best/bev_0009.png) |
+| ![PointPillars BEV](docs/bev_0009_pointpillars.png) | ![CenterPoint BEV](docs/bev_0009_centerpoint_v3.png) |
 
 **What to notice:**
 - CenterPoint recovers more pedestrians (green clusters top-left and right) — anchor-based
@@ -45,14 +45,13 @@ predictions color-coded: green = TP, red = FP, orange = FN (unmatched GT).
 
 ## Loss Curves — full_v3 (150 epochs)
 
-![Train vs Val Loss](outputs/loss_curves_full_v3/total_loss_train_vs_val.png)
+![Train vs Val Loss](docs/loss_curves_v3_total.png)
 
 Val loss plateaus at ~ep25, best checkpoint at ep69 (val loss 3.49). Train loss continues
 descending — the model is **data-limited** (324 nuScenes mini training samples), not
-capacity-limited. This is the fundamental ceiling without full nuScenes or augmentation
-improvements.
+capacity-limited. This is the fundamental ceiling without augmentation improvements.
 
-![Component Losses](outputs/loss_curves_full_v3/components_val.png)
+![Component Losses](docs/loss_curves_v3_components.png)
 
 ## Architecture
 
@@ -67,7 +66,7 @@ Raw LiDAR (34k pts/scan)
     → CenterHead: 4 parallel branches
          heatmap: (num_classes, 200, 200) — Gaussian focal supervision
          offset:  (2, 200, 200) — sub-pixel center correction
-         wlh:     (3, 200, 200) — log(w), log(l), log(h)
+         wlh:     (3, 200, 200) — box dims (raw meters v2/v3; log-meters v5+)
          yaw:     (2, 200, 200) — sin(yaw), cos(yaw)
     → peak extraction (local maxpool NMS)
     → center-distance NMS (per-class radius thresholds)
@@ -92,11 +91,11 @@ L_neg = -(1-y)^β * p^α * log(1-p)   at all other pixels
 (where `y > 0`) in the negative branch only — zero effect on empty space (`y=0`).
 Default: α=2.0, β=4.0.
 
-### Log-Space wlh Regression
+### Log-Space wlh Regression (v5+)
 wlh head predicts `log(dx), log(dy), log(dz)`. L1 in log-space ≈ relative error
 (Taylor: `log(1+δ)≈δ`). A 0.5m error on a 0.7m pedestrian gets 6.75× more penalty
 than on a 6m truck — scale-normalized without needing `wlh_weight` hacks.
-Decoded with `.exp()` at inference.
+Decoded with `.exp()` at inference (use `--log-wlh` flag — see Quick Start).
 
 ### sin/cos Yaw Encoding
 Predict `(sin(yaw), cos(yaw))`, recover with `atan2(sin, cos)`.
@@ -113,13 +112,27 @@ Per-class thresholds because car radius ~2m vs ped ~0.4m — single threshold ca
 |---|---|---|---|---|---|---|---|
 | full_v1 | 24 | — | stuck@9.21 | — | — | — | BN mismatch (13 batches/ep) |
 | full_v2 | 8 | 70 | ~3.95 | 10.0% | 34.3% | 11.08% | Baseline |
-| full_v3 | 16 | 69 | 3.49 | 11.93% | 33.12% | 11.26% | Linear LR scaling |
-| full_v4 | 16 | TBD | TBD | TBD | TBD | TBD | ped sampling 10→18, α 2.0→2.5 |
+| full_v3 | 16 | 69 | 3.49 | **11.93%** | **33.12%** | **11.26%** | Linear LR scaling — best |
+| full_v4 | 16 | 49 | 3.26 | 12.03% | 26.82% | 9.71% | REGRESSION — ped sampling 18 |
 
 **full_v1 failure:** batch_size=24 gave only 13 batches/epoch. BatchNorm running
 statistics computed from 13 batches are unreliable → train/val distribution gap →
 val loss stuck at 9.21 (`-log(1e-4)`, the focal loss clamp ceiling). Fixed by
 reducing batch size to increase batches-per-epoch.
+
+**full_v4 regression:** pedestrian GT sampling 18 exceeded scene density ceiling.
+Training sees ~18 peds/scene; val has 0–3 natural peds. Model memorized dense ped
+distribution → catastrophic ped drop (-6.3pp) on val. Safe upper bound: ~13.
+Config reverted to v3 values (ped sampling 10, focal_alpha 2.0) after this run.
+
+## Checkpoint Compatibility
+
+wlh encoding changed between runs — use the right flag when evaluating:
+
+| Checkpoint | wlh encoding | eval flag |
+|---|---|---|
+| full_v2, full_v3, full_v4 | raw meters | *(no flag)* |
+| full_v5+ | log-space (exp at decode) | `--log-wlh` |
 
 ## Repo Structure
 
@@ -127,6 +140,11 @@ reducing batch size to increase batches-per-epoch.
 centerpoint/
 ├── configs/
 │   └── cp_car_ped_barrier.yaml      # all hyperparameters
+├── docs/                            # tracked images for README
+│   ├── bev_0009_centerpoint_v3.png
+│   ├── bev_0009_pointpillars.png
+│   ├── loss_curves_v3_total.png
+│   └── loss_curves_v3_components.png
 ├── scripts/
 │   ├── train.py                     # training loop + TensorBoard
 │   ├── eval.py                      # val loop → AP table + BEV images
@@ -149,9 +167,9 @@ centerpoint/
 │   │   ├── decode.py                # peak extraction + per-class thresholds
 │   │   └── nms.py                   # center-distance NMS
 │   └── eval/metrics.py             # AP@BEV-IoU
-└── outputs/
-    ├── eval_full_v3_best/           # BEV prediction images
-    └── loss_curves_full_v3/         # training loss curves
+└── outputs/                         # gitignored — generated locally
+    ├── eval_full_v3_best/
+    └── loss_curves_full_v3/
 ```
 
 ## Quick Start
@@ -161,11 +179,17 @@ conda activate adas
 pip install -e .
 pip install -e ../nuscenes_frame_io
 
-# Eval with global threshold
+# Eval — v2/v3/v4 checkpoint (raw meter wlh)
 python scripts/eval.py \
     --checkpoint checkpoints/full_v3_best_ep69.pt \
     --dataroot /home/harshit/nuScenes_data \
     --device cuda --score-thresh 0.1 --iou-thresh 0.4 --num-viz 20
+
+# Eval — v5+ checkpoint (log-space wlh, add --log-wlh)
+python scripts/eval.py \
+    --checkpoint checkpoints/full_v5_best.pt \
+    --dataroot /home/harshit/nuScenes_data \
+    --device cuda --score-thresh 0.1 --iou-thresh 0.4 --num-viz 20 --log-wlh
 
 # Eval with per-class thresholds (recover far-distance cars)
 python scripts/eval.py \
@@ -178,13 +202,13 @@ python scripts/eval.py \
 # Training (RunPod)
 python scripts/train.py \
     --dataroot /workspace/data/nuscenes \
-    --device cuda --run-name full_v4
+    --device cuda --run-name full_v5
 ```
 
 ## Next Stage
 
-**Stage 4 — BEVFusion:** LiDAR + camera fusion capstone.
+**Stage 4 — BEVFusion (mini):** LiDAR + camera fusion on nuScenes mini.
 - Lift camera images into BEV space (LSS / BEVDet approach)
 - Fuse with LiDAR BEV features via cross-attention
 - Z-head added to CenterPoint for LiDAR→camera projection
-- Full nuScenes (not mini) — removes the 324-sample data ceiling
+- Still nuScenes mini — extracting the fusion learning, not scale
