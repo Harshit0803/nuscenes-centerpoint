@@ -69,7 +69,7 @@ loss:
   offset_weight: 1.0
   wlh_weight: 1.0   # full_v5: 0.2→1.0 — log-space targets make this weight unnecessary (scale already normalized)
   yaw_weight: 1.0
-  focal_alpha: 2.5     # full_v4: bumped 2.0→2.5 — stronger ghost suppression on confident background peaks
+  focal_alpha: 2.0     # reverted 2.5→2.0 after full_v4 regression — α=2.5 compounded ped distribution shift
   focal_beta: 4.0      # (1-y)^beta down-weight for falloff pixels near GT
 
 train:
@@ -93,7 +93,7 @@ augmentation:
   gt_database_path: "data/gt_database.pkl"
   gt_sampling:
     car: 15
-    pedestrian: 18
+    pedestrian: 10    # reverted 18→10 after full_v4 regression — 18 exceeded scene density threshold (0-3 natural peds vs 18 in training)
     barrier: 10
     truck: 5
   object_rotation_range: [-0.0873, 0.0873]
