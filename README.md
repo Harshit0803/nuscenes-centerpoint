@@ -1,0 +1,190 @@
+# CenterPoint — Stage 3: Anchor-Free Heatmap Detection
+
+Stage 3 of the [`nuscenes-lane-stack`](../) multi-stage 3D perception project.
+Builds a CenterPoint-style anchor-free detector on nuScenes mini, directly following
+Stage 2 (PointPillars). The front-end pipeline is identical — only the target assigner,
+head, losses, and decoder change.
+
+## Why CenterPoint After PointPillars
+
+PointPillars Stage 2 plateaued at **7.3% car AP** due to the anchor yaw double-penalty.
+Anchors sit at 0°/90°; a car at 45° forces simultaneous large yaw residual AND large
+center residual → two gradients fighting each other. CenterPoint solves this directly:
+
+- **Heatmap peaks are rotation-invariant** — the Gaussian target is isotropic, so a car
+  at any angle produces the same supervision signal at its center pixel
+- **Yaw predicted independently** at the peak pixel — no coupling to center prediction
+- **No anchor matching** — every GT box supervises exactly one pixel
+
+## Results
+
+| Model | car AP | ped AP | mAP | Notes |
+|---|---|---|---|---|
+| Stage 0 baseline | — | — | 6.5% prec | Classical BEV, no learning |
+| PointPillars | 7.3% | 19.4% | 6.7% | Anchor yaw double-penalty ceiling |
+| CenterPoint full_v2 | 10.0% | 34.3% | 11.08% | bs=8, 103 epochs |
+| CenterPoint full_v3 | **11.93%** | **33.12%** | **11.26%** | bs=16, 150 epochs, best@ep69 |
+
+**+68% mAP improvement over PointPillars.** Car AP gained +4.6pp, pedestrian nearly doubled.
+
+## BEV Prediction Comparison — Same Scene
+
+Both images show the **same validation frame** (sample index 0009). GT boxes in yellow,
+predictions color-coded: green = TP, red = FP, orange = FN (unmatched GT).
+
+| PointPillars | CenterPoint (full_v3) |
+|:---:|:---:|
+| ![PointPillars BEV](../pointpillars/outputs/eval_150ep/bev_0009.png) | ![CenterPoint BEV](outputs/eval_full_v3_best/bev_0009.png) |
+
+**What to notice:**
+- CenterPoint recovers more pedestrians (green clusters top-left and right) — anchor-based
+  ped detection was limited by fixed anchor sizes
+- PointPillars has more scattered red FP car boxes at far range — anchor regression at
+  large yaw angles produces noisy outputs
+- CenterPoint car detections are tighter to GT (less offset error) — no anchor encoding
+
+## Loss Curves — full_v3 (150 epochs)
+
+![Train vs Val Loss](outputs/loss_curves_full_v3/total_loss_train_vs_val.png)
+
+Val loss plateaus at ~ep25, best checkpoint at ep69 (val loss 3.49). Train loss continues
+descending — the model is **data-limited** (324 nuScenes mini training samples), not
+capacity-limited. This is the fundamental ceiling without full nuScenes or augmentation
+improvements.
+
+![Component Losses](outputs/loss_curves_full_v3/components_val.png)
+
+## Architecture
+
+```
+Raw LiDAR (34k pts/scan)
+    → range filter [-50,50]m BEV
+    → pillarize (0.25m grid, 9-dim features, max 12k pillars)
+    → PillarFeatureNet (Conv1d → BN → ReLU → max-pool) → 64-dim per pillar
+    → scatter to (64, 400, 400) pseudo-image
+    → 2D CNN backbone (3 blocks, stride 2 each)
+    → FPN neck (3× upsample + concat) → (384, 200, 200)
+    → CenterHead: 4 parallel branches
+         heatmap: (num_classes, 200, 200) — Gaussian focal supervision
+         offset:  (2, 200, 200) — sub-pixel center correction
+         wlh:     (3, 200, 200) — log(w), log(l), log(h)
+         yaw:     (2, 200, 200) — sin(yaw), cos(yaw)
+    → peak extraction (local maxpool NMS)
+    → center-distance NMS (per-class radius thresholds)
+    → [x, y, z, dx, dy, dz, yaw] boxes
+```
+
+## Key Design Decisions
+
+### Gaussian Heatmap Targets
+Each GT box center `(cx, cy)` projects to heatmap pixel space at stride 2 (200×200).
+A Gaussian blob is rendered with radius computed from box size:
+`r = gaussian_radius((dx/vx/stride, dy/vy/stride), min_overlap=0.7)`.
+The Gaussian falloff ensures pixels near GT centers are down-weighted in the negative
+loss branch — near-miss predictions are penalized less than predictions in empty space.
+
+### Gaussian Focal Loss
+```
+L_pos = -(1-p)^α * log(p)            at GT center pixels (target=1)
+L_neg = -(1-y)^β * p^α * log(1-p)   at all other pixels
+```
+`α` controls ghost suppression in **both** branches. `β` down-weights falloff pixels
+(where `y > 0`) in the negative branch only — zero effect on empty space (`y=0`).
+Default: α=2.0, β=4.0.
+
+### Log-Space wlh Regression
+wlh head predicts `log(dx), log(dy), log(dz)`. L1 in log-space ≈ relative error
+(Taylor: `log(1+δ)≈δ`). A 0.5m error on a 0.7m pedestrian gets 6.75× more penalty
+than on a 6m truck — scale-normalized without needing `wlh_weight` hacks.
+Decoded with `.exp()` at inference.
+
+### sin/cos Yaw Encoding
+Predict `(sin(yaw), cos(yaw))`, recover with `atan2(sin, cos)`.
+Direct angle regression has a discontinuity at ±π — sin/cos avoids it entirely.
+
+### Center-Distance NMS
+No Shapely polygon math. Suppress if center distance < threshold:
+car=2.0m | pedestrian=0.5m | barrier=1.0m | truck=3.0m.
+Per-class thresholds because car radius ~2m vs ped ~0.4m — single threshold can't cover both.
+
+## Training History
+
+| Run | BS | Best EP | Val Loss | car | ped | mAP | Key change |
+|---|---|---|---|---|---|---|---|
+| full_v1 | 24 | — | stuck@9.21 | — | — | — | BN mismatch (13 batches/ep) |
+| full_v2 | 8 | 70 | ~3.95 | 10.0% | 34.3% | 11.08% | Baseline |
+| full_v3 | 16 | 69 | 3.49 | 11.93% | 33.12% | 11.26% | Linear LR scaling |
+| full_v4 | 16 | TBD | TBD | TBD | TBD | TBD | ped sampling 10→18, α 2.0→2.5 |
+
+**full_v1 failure:** batch_size=24 gave only 13 batches/epoch. BatchNorm running
+statistics computed from 13 batches are unreliable → train/val distribution gap →
+val loss stuck at 9.21 (`-log(1e-4)`, the focal loss clamp ceiling). Fixed by
+reducing batch size to increase batches-per-epoch.
+
+## Repo Structure
+
+```
+centerpoint/
+├── configs/
+│   └── cp_car_ped_barrier.yaml      # all hyperparameters
+├── scripts/
+│   ├── train.py                     # training loop + TensorBoard
+│   ├── eval.py                      # val loop → AP table + BEV images
+│   ├── export_loss_curves.py        # TensorBoard → PNG loss curves
+│   └── infer_one_sample.py          # single sample visualization
+├── src/nuscenes_centerpoint/
+│   ├── data/                        # dataset, class mapping, box utils, collate
+│   ├── preprocess/
+│   │   ├── range_filter.py          # point cloud clipping
+│   │   ├── pillarize.py             # 9-dim pillar features
+│   │   └── heatmap_assigner.py      # Gaussian heatmap target generation
+│   ├── models/
+│   │   ├── pillar_encoder.py        # PillarFeatureNet
+│   │   ├── backbone2d.py            # 3-block 2D CNN
+│   │   ├── neck.py                  # FPN upsample + concat
+│   │   ├── center_head.py           # 4 parallel regression heads
+│   │   └── centerpoint.py           # end-to-end model
+│   ├── losses/losses.py             # Gaussian focal + masked L1
+│   ├── inference/
+│   │   ├── decode.py                # peak extraction + per-class thresholds
+│   │   └── nms.py                   # center-distance NMS
+│   └── eval/metrics.py             # AP@BEV-IoU
+└── outputs/
+    ├── eval_full_v3_best/           # BEV prediction images
+    └── loss_curves_full_v3/         # training loss curves
+```
+
+## Quick Start
+
+```bash
+conda activate adas
+pip install -e .
+pip install -e ../nuscenes_frame_io
+
+# Eval with global threshold
+python scripts/eval.py \
+    --checkpoint checkpoints/full_v3_best_ep69.pt \
+    --dataroot /home/harshit/nuScenes_data \
+    --device cuda --score-thresh 0.1 --iou-thresh 0.4 --num-viz 20
+
+# Eval with per-class thresholds (recover far-distance cars)
+python scripts/eval.py \
+    --checkpoint checkpoints/full_v3_best_ep69.pt \
+    --dataroot /home/harshit/nuScenes_data \
+    --device cuda \
+    --per-class-thresh 'car:0.05,pedestrian:0.1,barrier:0.1,truck:0.1' \
+    --iou-thresh 0.4 --num-viz 20
+
+# Training (RunPod)
+python scripts/train.py \
+    --dataroot /workspace/data/nuscenes \
+    --device cuda --run-name full_v4
+```
+
+## Next Stage
+
+**Stage 4 — BEVFusion:** LiDAR + camera fusion capstone.
+- Lift camera images into BEV space (LSS / BEVDet approach)
+- Fuse with LiDAR BEV features via cross-attention
+- Z-head added to CenterPoint for LiDAR→camera projection
+- Full nuScenes (not mini) — removes the 324-sample data ceiling
