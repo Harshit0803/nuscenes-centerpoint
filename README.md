@@ -127,12 +127,22 @@ Config reverted to v3 values (ped sampling 10, focal_alpha 2.0) after this run.
 
 ## Checkpoint Compatibility
 
-wlh encoding changed between runs — use the right flag when evaluating:
+Several changes were made to `heatmap_assigner.py` and `decode.py` during v5 prep.
+Here is what changed, whether it affects eval, and how to run each checkpoint correctly:
 
-| Checkpoint | wlh encoding | eval flag |
+| Change | Affects training | Affects eval |
 |---|---|---|
-| full_v2, full_v3, full_v4 | raw meters | *(no flag)* |
-| full_v5+ | log-space (exp at decode) | `--log-wlh` |
+| `heatmap_assigner.py`: wlh targets now `log(meters)` | Yes | **No** — target generation runs only during training |
+| `decode.py`: `.exp()` gated by `log_wlh` flag | No | Yes — default `False` (raw meters), safe for v3 |
+| `configs/`: `wlh_weight`, `focal_alpha`, `gt_sampling` | Yes | **No** — loss weights and sampling only affect training |
+
+**Bottom line: running v3 checkpoint requires no changes.** The decoder defaults to raw meters (`log_wlh=False`).
+Only v5+ checkpoints (trained with log targets) need `--log-wlh`.
+
+| Checkpoint | wlh encoding | eval command |
+|---|---|---|
+| full_v2, full_v3, full_v4 | raw meters | no extra flag |
+| full_v5+ | log-space | add `--log-wlh` |
 
 ## Repo Structure
 
