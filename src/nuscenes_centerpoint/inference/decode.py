@@ -98,9 +98,10 @@ def decode_heatmap(
             # Step 4: read regression values at peak pixels
             off_x = offset[b, 0, cy, cx]
             off_y = offset[b, 1, cy, cx]
-            dx = wlh[b, 0, cy, cx]
-            dy = wlh[b, 1, cy, cx]
-            dz = wlh[b, 2, cy, cx]
+            # wlh head predicts log-space dims -- exp() to recover meters
+            dx = wlh[b, 0, cy, cx].exp()
+            dy = wlh[b, 1, cy, cx].exp()
+            dz = wlh[b, 2, cy, cx].exp()
             sin_yaw = yaw[b, 0, cy, cx]
             cos_yaw = yaw[b, 1, cy, cx]
 

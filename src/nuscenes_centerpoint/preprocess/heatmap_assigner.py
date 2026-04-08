@@ -148,7 +148,7 @@ def assign_heatmap_targets(
     Returns dict:
         heatmap:  (num_classes, HM_H, HM_W) float32  -- Gaussian blobs, values in [0, 1]
         offset:   (2, HM_H, HM_W)           float32  -- sub-pixel (x, y) offsets in [0, 1)
-        wlh:      (3, HM_H, HM_W)           float32  -- (dx, dy, dz) in meters at GT centers
+        wlh:      (3, HM_H, HM_W)           float32  -- log(dx), log(dy), log(dz) at GT centers
         yaw:      (2, HM_H, HM_W)           float32  -- (sin(yaw), cos(yaw)) at GT centers
         reg_mask: (HM_H, HM_W)              float32  -- 1.0 at GT center pixels, 0 elsewhere
     """
@@ -191,10 +191,13 @@ def assign_heatmap_targets(
         offset[0, cy_int, cx_int] = cx_hm - cx_int
         offset[1, cy_int, cx_int] = cy_hm - cy_int
 
-        # Box dimensions in meters
-        wlh[0, cy_int, cx_int] = dx
-        wlh[1, cy_int, cx_int] = dy
-        wlh[2, cy_int, cx_int] = dz
+        # Box dimensions in log-space: log(meters)
+        # L1 in log-space ≈ relative error (Taylor: log(1+δ)≈δ), so a 0.5m error
+        # on a 0.7m ped and a 0.5m error on a 6m truck are penalized proportionally.
+        # Removes the need for wlh_weight=0.2 to prevent truck dims dominating ped dims.
+        wlh[0, cy_int, cx_int] = math.log(max(dx, 1e-3))
+        wlh[1, cy_int, cx_int] = math.log(max(dy, 1e-3))
+        wlh[2, cy_int, cx_int] = math.log(max(dz, 1e-3))
 
         # Yaw: sin/cos encoding, recovered at inference with atan2(sin_pred, cos_pred)
         yaw_map[0, cy_int, cx_int] = math.sin(angle)
