@@ -69,11 +69,11 @@ loss:
   offset_weight: 1.0
   wlh_weight: 0.2
   yaw_weight: 1.0
-  focal_alpha: 2.0     # (1-p)^alpha penalty exponent at GT centers
+  focal_alpha: 2.5     # full_v4: bumped 2.0→2.5 — stronger ghost suppression on confident background peaks
   focal_beta: 4.0      # (1-y)^beta down-weight for falloff pixels near GT
 
 train:
-  batch_size: 16        # full_v3: bumped 8→16 after full_v2 (bs=8) early-stopped at ep103/150
+  batch_size: 16        # full_v4: kept from full_v3 (bs=8→16 gave marginal mAP gain but stable training)
                         # with mAP 11.15%. Hypothesis: bs=8 overfits — less gradient noise
                         # regularization. bs=16 gives 20 batches/epoch (still 1.5× the failed
                         # full_v1 bs=24 / 13 batches), more stable per-step gradients, and
@@ -93,7 +93,7 @@ augmentation:
   gt_database_path: "data/gt_database.pkl"
   gt_sampling:
     car: 15
-    pedestrian: 10
+    pedestrian: 18
     barrier: 10
     truck: 5
   object_rotation_range: [-0.0873, 0.0873]
